@@ -38,14 +38,18 @@ surfaced nine concrete failures that this package fixes:
 5. **Community-id collisions after merging.** "What's in community 3?" returns
    nodes from six unrelated repos.
 6. **No cross-project answers.** "Does repo A depend on repo B?", "which repos
-   use a similar auth pattern?" are unanswerable without manual grep across
-   checkouts.
+   use a similar auth pattern?", "which service calls this endpoint?" are
+   unanswerable without manual grep across checkouts. Upstream `merge-graphs`
+   now joins same-named types (`same_type_as`) and member calls across repos;
+   package dependencies, HTTP API producer/consumer links and similar
+   approaches still need the mesh overlay.
 7. **Stale data, no repeatable rebuild.** Merging graphs incrementally corrupts
    shared external-node identity over successive runs.
 8. **No human-readable names.** Communities show up as "Community 47" instead of
    a real name.
-9. **Deprecated / dead code not down-weighted.** A `DEPRECATED/` folder's stale
-   client code dominates results for a still-maintained API.
+9. **Silent graph loss.** A rebuild that drops nodes or edges, from a broken
+   extractor, a changed ignore rule or a failed LLM pass, is published as if it
+   were the new truth. Queries then report "no callers" where callers exist.
 
 graphify-mesh solves this **generically** for anyone with multiple
 `graphify`-indexed repos who wants: a scheduled sync engine that merges them
