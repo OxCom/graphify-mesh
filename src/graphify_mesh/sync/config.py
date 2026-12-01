@@ -699,6 +699,7 @@ DELIBERATELY_EXCLUDED_DOC = frozenset(
         ".qmd",
         ".skill",
         ".svg",
+        ".tpl",
         ".wav",
         ".webm",
         ".webp",

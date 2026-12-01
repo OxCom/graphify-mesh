@@ -78,8 +78,8 @@ jobs:
     # `graphify.analyze.find_import_cycles` (server/import_cycles.py), the
     # naming-stage functions, and the `merge-graphs ... --out` argv
     # (sync/graphify_cli.py) — against the pinned graphifyy version
-    # (graphifyy==0.9.123 in pyproject.toml; the server's `edge_lines` and
-    # `find_import_cycles` need it, so no older lane) and the newest release.
+    # (graphifyy==0.9.124 in pyproject.toml; the server's `edge_lines` and
+    # `find_import_cycles` need 0.9.123 or later, so no older lane) and the newest release.
     # The rest of the suite fakes the CLI, so a breaking upstream change would
     # otherwise land unnoticed.
     runs-on: ubuntu-latest
@@ -92,7 +92,7 @@ jobs:
       # the break is ours or theirs.
       fail-fast: false
       matrix:
-        graphifyy: ["0.9.123", ""]
+        graphifyy: ["0.9.124", ""]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

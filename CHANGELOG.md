@@ -4,9 +4,11 @@
 
 ### Features and behavior changes
 
-- Changed: the graphifyy pin moves from 0.9.112 to 0.9.123. The sync records
+- Changed: the graphifyy pin moves from 0.9.112 to 0.9.124. The sync records
   the graphify version per repo, so the next sync force-rebuilds every repo
-  with `--producer-changed`.
+  with `--producer-changed`. graphify 0.9.124 adds `.tpl` to its document
+  suffixes; the mesh lists it in `DELIBERATELY_EXCLUDED_DOC` like `.j2`, so
+  `.tpl` files stay out of the digest and no table change is needed.
 - Changed: classification table v4 (`CLASSIFICATION_VERSION` 4) adds `.css`
   and `.liquid` to the code side, as graphify 0.9.123 does. Each repo's first
   v4 run is the one-walk migration: `update`, or `extract` when a document
