@@ -112,6 +112,7 @@ def test_stdio_initialize_and_tools_list_over_real_subprocess(tmp_path):
             "importers",
             "route_handler",
             "controller_outline",
+            "import_cycles",
         }
     finally:
         proc.stdin.close()
@@ -221,6 +222,7 @@ def test_unparseable_json_line_gets_parse_error(tmp_path):
             "importers",
             "route_handler",
             "controller_outline",
+            "import_cycles",
         }
     finally:
         proc.stdin.close()

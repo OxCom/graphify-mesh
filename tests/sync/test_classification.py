@@ -203,9 +203,7 @@ class TestMigration:
     def test_pipeline_recomputes_under_the_recorded_table(self, env, monkeypatch):
         """A v4 bump must recompute v3 state under v3, not under a frozen older table."""
         _pipeline_repo(env, monkeypatch)
-        run(env.settings(shrink_policy="count"))
-        # A v4 bump, simulated: the active table is the selected setting.
-        monkeypatch.setitem(CLASSIFICATION_TABLES, 4, CURRENT_CLASSIFICATION)
+        run(env.settings(shrink_policy="count", classification_version=3))
         calls: list = []
         real = pipeline.compute_source_manifests
 
@@ -218,10 +216,27 @@ class TestMigration:
         report = run(env.settings(shrink_policy="count", dry_run=True, classification_version=4))
 
         row = {a["repo_id"]: a for a in report.project_actions}[PIPELINE_REPO]
-        assert row["action"] == ACTION_SKIP, "hashes still valid under v2: nothing to rebuild"
+        assert row["action"] == ACTION_SKIP, "hashes still valid under v3: nothing to rebuild"
         assert calls == [(CURRENT_CLASSIFICATION, CLASSIFICATION_TABLES[3])], (
             "one walk yields both digests, the legacy one under v3, never older"
         )
+
+    def test_v3_state_with_css_migrates_to_v4_by_update(self, env, monkeypatch):
+        """.css is ignored under v3 and code under v4: the category change alone
+        is an `update`, never an `extract` or a skip."""
+        root = _pipeline_repo(env, monkeypatch)
+        (root / "style.css").write_text("a { color: red; }\n", encoding="utf-8")
+        (root / "theme.liquid").write_text("{{ title }}\n", encoding="utf-8")
+        run(env.settings(shrink_policy="count", classification_version=3))
+        assert load_state(env.settings().state_path)[PIPELINE_REPO][CLASSIFICATION_VERSION_KEY] == 3
+        calls = len(env.read_argv_log())
+
+        report = run(env.settings(shrink_policy="count", classification_version=4))
+
+        row = {a["repo_id"]: a for a in report.project_actions}[PIPELINE_REPO]
+        assert row["action"] == ACTION_UPDATE
+        assert all(a["cmd"] != "extract" for a in env.read_argv_log()[calls:])
+        assert load_state(env.settings().state_path)[PIPELINE_REPO][CLASSIFICATION_VERSION_KEY] == 4
 
     def test_unparseable_version_compares_raw_hashes(self, env, monkeypatch, caplog):
         """A corrupt version must not abort the run: no table is known for it,
@@ -296,7 +311,7 @@ class TestCategorize:
 
 class TestTableV2Contents:
     def test_registry_is_keyed_by_each_tables_own_version(self):
-        assert {v: t.version for v, t in CLASSIFICATION_TABLES.items()} == {1: 1, 2: 2, 3: 3}
+        assert {v: t.version for v, t in CLASSIFICATION_TABLES.items()} == {1: 1, 2: 2, 3: 3, 4: 4}
         assert CLASSIFICATION_TABLES[CLASSIFICATION_VERSION] is CURRENT_CLASSIFICATION
         assert CLASSIFICATION_TABLES[1] is LEGACY_CLASSIFICATION_V1
 

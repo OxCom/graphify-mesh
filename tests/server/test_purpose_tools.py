@@ -171,13 +171,21 @@ def test_existing_tools_are_kept_and_new_ones_listed(tmp_path):
         "importers",
         "route_handler",
         "controller_outline",
+        "import_cycles",
     ]
 
 
 def test_server_sends_instructions_naming_every_purpose_tool(tmp_path):
     options = build_sdk_server(_server(tmp_path)).create_initialization_options()
     assert options.instructions == SERVER_INSTRUCTIONS
-    for name in ("subclasses", "importers", "route_handler", "controller_outline", "search"):
+    for name in (
+        "subclasses",
+        "importers",
+        "route_handler",
+        "controller_outline",
+        "import_cycles",
+        "search",
+    ):
         assert f"({name})" in SERVER_INSTRUCTIONS
     assert "grep those" in SERVER_INSTRUCTIONS
 

@@ -72,12 +72,16 @@ jobs:
         run: python -m pytest tests/${{ matrix.module }} -q
 
   graphify-compat:
-    # Protects the two real coupling points to upstream graphifyy — the
-    # in-process `graphify.build.distinct_repo_tags` import (sync/repo_tags.py)
-    # and the `merge-graphs ... --out` argv (sync/graphify_cli.py) — against
-    # every pinned graphifyy version, including the declared floor
-    # (graphifyy>=0.9.95 in pyproject.toml). The rest of the suite fakes the
-    # CLI, so a breaking upstream change would otherwise land unnoticed.
+    # Protects the real coupling points to upstream graphifyy — the in-process
+    # imports `graphify.build.distinct_repo_tags` (sync/repo_tags.py),
+    # `graphify.build.edge_lines` (server/traverse.py) and
+    # `graphify.analyze.find_import_cycles` (server/import_cycles.py), the
+    # naming-stage functions, and the `merge-graphs ... --out` argv
+    # (sync/graphify_cli.py) — against the pinned graphifyy version
+    # (graphifyy==0.9.123 in pyproject.toml; the server's `edge_lines` and
+    # `find_import_cycles` need it, so no older lane) and the newest release.
+    # The rest of the suite fakes the CLI, so a breaking upstream change would
+    # otherwise land unnoticed.
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -88,7 +92,7 @@ jobs:
       # the break is ours or theirs.
       fail-fast: false
       matrix:
-        graphifyy: ["0.9.95", "0.9.104", ""]
+        graphifyy: ["0.9.123", ""]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,14 +106,19 @@ jobs:
           cache: "pip"
 
       - name: Install graphify-mesh with test extras
-        # Pulls whatever graphifyy the declared dependency range resolves to.
+        # Pulls the exact graphifyy pin from pyproject.toml.
         run: pip install -e ".[test]"
 
       - name: Pin graphifyy to ${{ matrix.graphifyy }}
-        # Empty matrix entry = the floating-latest lane: keep the resolved
-        # version so a breaking upstream release shows up here early.
         if: matrix.graphifyy != ''
         run: pip install "graphifyy==${{ matrix.graphifyy }}"
+
+      - name: Upgrade graphifyy to the newest release
+        # Empty matrix entry = the floating-latest lane. The pin is exact, so
+        # without this step the lane would test the pin again; upgrading past
+        # it shows a breaking upstream release here before a deliberate bump.
+        if: matrix.graphifyy == ''
+        run: pip install -U graphifyy
 
       - name: Run the graphify version-compatibility suite
         env:

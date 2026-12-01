@@ -2,10 +2,11 @@
 
 Every other test in this suite fakes the graphify CLI
 (`tests/fixtures/fake_graphify/graphify`), so nothing validates what this
-package actually needs from the real upstream. These tests pin the three real
+package actually needs from the real upstream. These tests pin the real
 coupling points — the in-process `graphify.build.distinct_repo_tags` import,
-the `merge-graphs --out` argv this package emits, and the resolved upstream
-version — and are the suite the `graphify-compat` CI job runs against each
+the server's `graphify.build.edge_lines` and `graphify.analyze.find_import_cycles`
+imports (graphify >= 0.9.123), the `merge-graphs --out` argv this package emits,
+and the resolved upstream version — and are the suite the `graphify-compat` CI job runs against each
 pinned `graphifyy` version, including the declared floor.
 
 They skip (never fail) when the upstream package or the `graphify` binary is
@@ -15,6 +16,7 @@ absent, so `pytest tests/` stays green on a machine without graphifyy.
 from __future__ import annotations
 
 import importlib.metadata
+import inspect
 import json
 import os
 import re
@@ -225,3 +227,39 @@ def test_build_from_json_still_collapses_nodes_across_repos():
     assert G.number_of_nodes() == 1, (
         "upstream no longer collapses across repos — revisit the node_link_graph workaround"
     )
+
+
+def test_edge_lines_returns_sorted_lines_of_the_edges_own_file():
+    """server/traverse.py imports this at module load for `via.lines`."""
+    from graphify.build import edge_lines
+
+    edge = {
+        "source_file": "src/a.ts",
+        "source_location": "L5",
+        "also_seen": [
+            {"source_file": "src/a.ts", "source_location": "L9"},
+            {"source_file": "src/b.ts", "source_location": "L2"},
+            {"source_location": "L1"},
+        ],
+    }
+    assert edge_lines(edge) == [1, 5, 9]
+    assert edge_lines({"source_file": "src/a.ts"}) == []
+
+
+def test_find_import_cycles_signature_and_record_shape():
+    """server/import_cycles.py imports this at module load; it passes
+    max_cycle_length= and top_n= and reads cycle/length/why."""
+    from graphify.analyze import find_import_cycles
+
+    params = inspect.signature(find_import_cycles).parameters
+    assert list(params)[:3] == ["G", "max_cycle_length", "top_n"]
+
+    graph = nx.MultiDiGraph()
+    graph.add_node("a", source_file="a.ts")
+    graph.add_node("b", source_file="b.ts")
+    graph.add_edge("a", "b", relation="imports_from", source_file="a.ts")
+    graph.add_edge("b", "a", relation="imports_from", source_file="b.ts")
+    graph.add_edge("a", "b", relation="imports", source_file="a.ts")
+    records = find_import_cycles(graph, max_cycle_length=5, top_n=20)
+    assert records == [{"cycle": ["a.ts", "b.ts"], "length": 2, "why": "circular dependency"}]
+    assert find_import_cycles(graph, max_cycle_length=5, top_n=0) == []

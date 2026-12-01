@@ -127,7 +127,7 @@ cache in `server/scope.py` and the per-generation index cache in
 `server/similar.py` — are each guarded by their own lock, with the fast hit
 path lock-free.
 
-## The 11 tools
+## The 12 tools
 
 The `initialize` result carries an `instructions` string
 (`server/server.py:SERVER_INSTRUCTIONS`) that names which question goes to which
@@ -321,9 +321,18 @@ Each node carries `depth`, a citation, and `via`, the edges that reached it
 from the previous hop. A `via` entry is
 `{"relation", "from", "confidence"}`, plus `confidence_score` (float) when the
 edge carries a finite one and `also_seen` (int, the length of graphify's
-collapsed weaker-evidence list) when that list is non-empty. Parallel edges
-with the same `from`, `relation` and `confidence` collapse into one entry that
-keeps the highest score and the largest `also_seen` count. `complete` is true
+collapsed weaker-evidence list) when that list is non-empty, and `lines`
+(ascending ints, line 0 dropped) with `lines_file` when the edge has located
+evidence. `lines` comes from graphify's `edge_lines`: the edge's own
+`source_location` plus each `also_seen` entry from the same file, or with no
+file. `lines_file` is the edge's `source_file`, as stored (repo-relative, like
+node cards in this tool): normally the reached node's file for `direction=in`
+and the `from` node's file for `out`. Parallel edges with the same `from`,
+`relation` and `confidence` collapse into one entry that keeps the highest
+score and the largest `also_seen` count, and the union of their `lines`. When
+the collapsed edges were seen in different files (reciprocal edges under
+`direction=both`), or the edge has no `source_file`, both keys are left out.
+Citations still carry one line. `complete` is true
 unless the 2000-node cap truncated the result (`truncated`). The cap counts
 seeds and nodes together: a label matching more than 2000 nodes returns the
 first 2000 seeds by key, no nodes, and `truncated: true`.
@@ -512,6 +521,50 @@ Notes avoid framework terms. The Symfony note on access_control rules,
 firewalls and voters is chosen per result: it appears only when a route in that
 result has `provider: symfony`. A laravel-only result in a mixed repo and a miss
 carry no Symfony note.
+
+### `import_cycles`
+File-level circular imports inside one registered repo. The server builds the
+repo's import subgraph and runs graphify's own `find_import_cycles` on it
+(graphify 0.9.123 or later).
+
+| Arg | Type | Default | Notes |
+|-----|------|---------|-------|
+| `repo` | string | — (required) | A registered, enabled `repo_id`. |
+| `max_length` | integer | `5` | 1 to 10. Longest cycle reported, in files. |
+| `top` | integer | `20` | 1 to 200. Maximum number of cycles returned. |
+
+Only `imports_from` and `re_exports` edges with both ends in the repo count:
+JS/TS imports and Python `from … import`. Plain Python `import` and PHP `use`
+are `imports` edges and are not covered, so an empty result for those proves
+nothing. Type-only and deferred imports do not close a cycle; graphify's
+`reverse_import` stamp does. An edge without `source_file` is ignored. A cycle
+of length 1 is a file that imports itself.
+
+The payload is `{repo, resolved, cycles, max_length, top, truncated,
+generation_id, degraded}`. Each cycle is `{cycle, length, why}`: `cycle` lists
+repo-relative files starting at the smallest path, shortest cycles first, and
+`why` is `circular dependency`. The server asks graphify for `top + 1` cycles:
+`truncated` is true when more than `top` exist within the searched length.
+The first `top` are reported, minus any dropped by `cycle_path_outside_repo`,
+so `cycles` can hold fewer than `top` while `truncated` is true.
+
+`degraded` carries:
+
+- `repo_not_registered`, `repo_not_in_current_generation`;
+- `no_import_edges`: the repo has no `imports_from` or `re_exports` edge;
+- `no_runtime_import_edges`: it has some, but none can close a cycle (all
+  type-only or deferred without `reverse_import`, or without `source_file`);
+- `cycle_path_outside_repo`: a cycle through a file outside the repo root was
+  dropped;
+- `cycle_search_limited`: one strongly connected component of the file graph
+  has more than 200 files, so only cycles of length <= 2 were searched.
+
+`top` bounds the output, not graphify's search, hence the 200-file guard.
+Measured 2026-12-01 on graphify 0.9.123: the largest live component is 39
+files (cryengine.launcher), and every call took under 0.35 s up to
+`max_length` 10. A synthetic sparse 200-file component takes 0.51 s, 400
+files 1.37 s, 800 files 4.19 s. Results are cached per generation, repo,
+`max_length` and `top`; a new generation clears the cache.
 
 ### `context_pack`
 Evidence cards (citations, snippets, confidence) for a goal, truncated to a

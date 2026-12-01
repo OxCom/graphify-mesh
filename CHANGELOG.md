@@ -4,6 +4,32 @@
 
 ### Features and behavior changes
 
+- Changed: the graphifyy pin moves from 0.9.112 to 0.9.123. The sync records
+  the graphify version per repo, so the next sync force-rebuilds every repo
+  with `--producer-changed`.
+- Changed: classification table v4 (`CLASSIFICATION_VERSION` 4) adds `.css`
+  and `.liquid` to the code side, as graphify 0.9.123 does. Each repo's first
+  v4 run is the one-walk migration: `update`, or `extract` when a document
+  changed. `GRAPHIFY_MESH_CLASSIFICATION_VERSION=3` is a safe rollback only
+  together with a graphify below 0.9.123: with 0.9.123 installed, graphify
+  reads `.css` and `.liquid` but their edits no longer move the digest.
+  `config_hash` now hashes the selected table's code suffixes, so the v1 to v3
+  hashes change; the v4 hash does not depend on this.
+- Added: `neighbors`, `subclasses` and `importers` `via` entries carry
+  `lines` and `lines_file`: every line of the edge's own source file where
+  graphify saw it (graphify's `edge_lines`, line 0 dropped), merged over
+  parallel edges, and that file. Both are omitted when empty, or when the
+  merged edges come from different files (reciprocal edges under
+  `direction=both`).
+- Added: MCP tool `import_cycles`: file-level circular imports in one
+  registered repo, through graphify's `find_import_cycles`. Covers JS/TS
+  imports and Python `from … import`; plain Python `import` and PHP `use` are
+  `imports` edges and are not covered, so an empty result for those proves
+  nothing. Results are cached per generation. Above 200 files in one import
+  component only cycles of length <= 2 are searched (`cycle_search_limited`).
+- Changed: the server imports `graphify.build.edge_lines` and
+  `graphify.analyze.find_import_cycles` at module load, so it fails at
+  startup on a graphify older than 0.9.123 instead of on the first call.
 - Changed: the `naming: labeled ...` progress line also reports the chunk's
   LLM token usage (`<in> in / <out> out tokens, ~<n> in per batch`), taken
   from the backend's usage figures. Prompt text is never logged.

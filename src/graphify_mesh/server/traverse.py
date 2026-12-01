@@ -22,6 +22,8 @@ from __future__ import annotations
 import difflib
 from dataclasses import dataclass, field
 
+from graphify.build import edge_lines
+
 from graphify_mesh.server import ranking
 from graphify_mesh.server.citation import citation
 from graphify_mesh.server.store import Generation
@@ -304,29 +306,51 @@ def _also_seen_count(link: dict) -> int:
     return len(also_seen) if isinstance(also_seen, list) else 0
 
 
+# Per via key: (max score, max also_seen count, union of edge lines, the
+# source_file of every link that contributed a line).
+Evidence = tuple[float | None, int, frozenset[int], frozenset[str]]
+
+
+def _link_lines(link: dict) -> tuple[list[int], str]:
+    """graphify's `edge_lines` (every line of the edge's own source_file where
+    it was seen), without line 0 or below, which no citation accepts either;
+    plus that file, raw, as node cards render source_file."""
+    lines = [line for line in edge_lines(link) if line >= 1]
+    return lines, str(link.get("source_file") or "")
+
+
 def _merge_evidence(
-    current: tuple[float | None, int] | None, score: float | None, also_seen: int
-) -> tuple[float | None, int]:
+    current: Evidence | None,
+    score: float | None,
+    also_seen: int,
+    lines: list[int],
+    source_file: str,
+) -> Evidence:
     """Collapse parallel links sharing one (from, relation, confidence) via
-    key: keep the max score and the max also_seen count, so the result does
-    not depend on adjacency order."""
+    key: keep the max score and the max also_seen count, union the lines and
+    their files, so the result does not depend on adjacency order."""
+    files = frozenset({source_file}) if lines else frozenset()
     if current is None:
-        return score, also_seen
-    best_score, best_seen = current
+        return score, also_seen, frozenset(lines), files
+    best_score, best_seen, best_lines, best_files = current
     if score is not None and (best_score is None or score > best_score):
         best_score = score
-    return best_score, max(best_seen, also_seen)
+    return best_score, max(best_seen, also_seen), best_lines.union(lines), best_files | files
 
 
-def _via_entry(
-    from_key: str, relation: str, confidence: str, evidence: tuple[float | None, int]
-) -> dict:
-    score, also_seen = evidence
+def _via_entry(from_key: str, relation: str, confidence: str, evidence: Evidence) -> dict:
+    score, also_seen, lines, files = evidence
     entry: dict = {"relation": relation, "from": from_key, "confidence": confidence}
     if score is not None:
         entry["confidence_score"] = score
     if also_seen:
         entry["also_seen"] = also_seen
+    # A via key carries no direction or file: lines of links seen in two
+    # files (reciprocal links under direction=both), or in no file, are
+    # not attributable and are left out.
+    if lines and len(files) == 1 and "" not in files:
+        entry["lines"] = sorted(lines)
+        entry["lines_file"] = next(iter(files))
     return entry
 
 
@@ -384,10 +408,10 @@ def neighbors(
     unkeyed: set[str] = set()
     frontier = seed_ids
     for level in range(1, depth + 1):
-        # node_id -> {(from_key, relation, confidence): (max score, max
-        # also_seen)}: every matching edge from the previous level into a
-        # newly reached node, parallel links collapsed per via key.
-        reached: dict[str, dict[tuple[str, str, str], tuple[float | None, int]]] = {}
+        # node_id -> {(from_key, relation, confidence): Evidence}: every
+        # matching edge from the previous level into a newly reached node,
+        # parallel links collapsed per via key.
+        reached: dict[str, dict[tuple[str, str, str], Evidence]] = {}
         reached_resolvers: dict[str, set[str]] = {}
         for current in frontier:
             for neighbor_id, link in generation.adjacency.get(current, []):
@@ -413,6 +437,7 @@ def neighbors(
                     evidence.get(via_key),
                     ranking.edge_confidence_score(link),
                     _also_seen_count(link),
+                    *_link_lines(link),
                 )
         if not reached:
             result.frontier_exhausted = True

@@ -67,8 +67,9 @@ discovery
   environment minus every `GIT_*` variable, because `GIT_DIR`, `GIT_WORK_TREE`,
   `GIT_INDEX_FILE` or `GIT_CONFIG_*` would point it at another repo or re-arm
   the disarmed config. Each
-  difference keeps more files in the digest, never fewer. Per-repo state records the
-  table version with each accepted digest, and under v3 the digest recipe
+  difference keeps more files in the digest, never fewer. v4 is v3 plus `.css`
+  and `.liquid`, which graphify 0.9.123 classifies as code. Per-repo state records the
+  table version with each accepted digest, and under v3 and v4 the digest recipe
   (`digest_recipe`: table version plus the in-process graphify version), because
   the ignore rules come from the installed graphify. On a version mismatch the repo's digest
   is also computed under the table its state was written with

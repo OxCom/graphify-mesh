@@ -1,8 +1,8 @@
 """`graphify-mesh` stdio MCP server (WS5 deliverable 2): wires the
 hybrid/cross-project/evidence/traversal/discovery tools (`search`, `cross_project`,
 `find_similar`, `project_map`, `context_pack`, `neighbors`, `list_repos`, and the
-purpose-named `subclasses`, `importers`, `route_handler`, `controller_outline`) onto
-the MCP SDK's stdio transport (`mcp.server.stdio.stdio_server`), wrapped by
+purpose-named `subclasses`, `importers`, `route_handler`, `controller_outline`,
+`import_cycles`) onto the MCP SDK's stdio transport (`mcp.server.stdio.stdio_server`), wrapped by
 `stdio_guard.capped_stdin` for the line-size cap the SDK's own reader does not provide.
 
 Scope resolution (`scope.py`) runs fresh on every `search`/`context_pack`
@@ -30,6 +30,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from graphify_mesh.server import context_pack as context_pack_mod
+from graphify_mesh.server import import_cycles as import_cycles_mod
 from graphify_mesh.server import project_map as project_map_mod
 from graphify_mesh.server import ranking
 from graphify_mesh.server import routes as routes_mod
@@ -62,9 +63,10 @@ SERVER_INSTRUCTIONS = (
     "Call it instead of grep for: all subclasses or implementors of a class, transitive "
     "(subclasses); who imports a module or class (importers); which controller method "
     "handles a route path or route name (route_handler); every route, handler and access "
-    "guard of a controller file, class or directory (controller_outline); where a mechanism "
-    "lives when you do not know its name or file (search); which other repos use or "
-    "implement something (cross_project). Not for literal strings, rosters, counts or "
+    "guard of a controller file, class or directory (controller_outline); circular file "
+    "imports in one repo, JS/TS and Python `from ... import` only (import_cycles); where a "
+    "mechanism lives when you do not know its name or file (search); which other repos "
+    "use or implement something (cross_project). Not for literal strings, rosters, counts or "
     "config values: grep those. Results cite repo:path:line from an offline index; verify "
     "in source before relying on them."
 )
@@ -201,6 +203,14 @@ def _validate_depth(arguments: dict) -> int:
     if isinstance(depth, bool) or not isinstance(depth, int) or not 1 <= depth <= maximum:
         raise ToolError(f"'depth' must be an integer between 1 and {maximum}")
     return depth
+
+
+def _validate_bounded_int(arguments: dict, name: str, default: int, maximum: int) -> int:
+    """Real int (bools excluded) in [1, maximum]; `default` when absent."""
+    value = arguments.get(name, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= maximum:
+        raise ToolError(f"'{name}' must be an integer between 1 and {maximum}")
+    return value
 
 
 def _validate_min_confidence_score(arguments: dict) -> float | None:
@@ -548,6 +558,29 @@ class GraphifyMeshServer:
             target, entry.repo_id, self._generation(), repo_root=str(entry.root)
         ).as_dict()
 
+    def tool_import_cycles(self, arguments: dict) -> dict:
+        max_length = _validate_bounded_int(
+            arguments,
+            "max_length",
+            import_cycles_mod.DEFAULT_MAX_LENGTH,
+            import_cycles_mod.MAX_MAX_LENGTH,
+        )
+        top = _validate_bounded_int(
+            arguments, "top", import_cycles_mod.DEFAULT_TOP, import_cycles_mod.MAX_TOP
+        )
+        entry = self._registered_repo(arguments)
+        if entry is None:
+            return import_cycles_mod.ImportCyclesResult(
+                repo=arguments["repo"],
+                resolved=False,
+                max_length=max_length,
+                top=top,
+                degraded=["repo_not_registered"],
+            ).as_dict()
+        return import_cycles_mod.import_cycles(
+            entry.repo_id, self._generation(), max_length, top, repo_root=str(entry.root)
+        ).as_dict()
+
     def tool_list_repos(self, arguments: dict) -> dict:
         cwd = _validate_cwd(arguments)
         entries = self._registry_entries()
@@ -625,6 +658,7 @@ class GraphifyMeshServer:
         "importers": "tool_importers",
         "route_handler": "tool_route_handler",
         "controller_outline": "tool_controller_outline",
+        "import_cycles": "tool_import_cycles",
     }
 
     def tool_schemas(self) -> list[dict]:
@@ -774,8 +808,11 @@ class GraphifyMeshServer:
                     "hierarchy. `complete` is false only when the node cap truncated the "
                     "result; a walk cut by `depth` reports frontier_exhausted=false. INFERRED "
                     "edges are followed only with include_inferred=true, optionally floored by "
-                    "min_confidence_score; each `via` entry carries confidence_score and an "
-                    "also_seen count when the edge has them. calls/indirect_call "
+                    "min_confidence_score; each `via` entry carries confidence_score, an "
+                    "also_seen count and `lines` with `lines_file` (every line of the edge's "
+                    "own source file where it was seen, merged over parallel edges; left out "
+                    "when the merged edges come from different files) when the edge has them. "
+                    "calls/indirect_call "
                     "edges are incomplete (which calls are resolved depends on the extractor "
                     "that built the repo), so a missing call edge is not evidence of no call; "
                     "those results come back with reliability='partial'."
@@ -969,6 +1006,43 @@ class GraphifyMeshServer:
                         "repo": {"type": "string", "description": "Registered repo_id."},
                     },
                     "required": ["target", "repo"],
+                },
+            },
+            {
+                "name": "import_cycles",
+                "description": (
+                    "File-level circular imports inside one registered repo: each cycle is "
+                    "the list of repo-relative files that import each other in a ring, "
+                    "shortest first; length 1 is a file that imports itself. Covers only "
+                    "imports_from and re_exports edges: JS/TS imports and Python `from ... "
+                    "import`. Plain Python `import` and PHP `use` are `imports` edges and are "
+                    "not covered, so an empty result for those proves nothing. Type-only and "
+                    "deferred imports do not close a cycle. `truncated` is true when more than "
+                    "`top` cycles exist within the searched length; above 200 files in one "
+                    "import component only cycles of length <= 2 are searched "
+                    "(degraded: cycle_search_limited). Results come from an offline index; "
+                    "verify them in the source."
+                ),
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "repo": {"type": "string", "description": "Registered repo_id."},
+                        "max_length": {
+                            "type": "integer",
+                            "default": import_cycles_mod.DEFAULT_MAX_LENGTH,
+                            "minimum": 1,
+                            "maximum": import_cycles_mod.MAX_MAX_LENGTH,
+                            "description": "Longest cycle reported, in files.",
+                        },
+                        "top": {
+                            "type": "integer",
+                            "default": import_cycles_mod.DEFAULT_TOP,
+                            "minimum": 1,
+                            "maximum": import_cycles_mod.MAX_TOP,
+                            "description": "Maximum number of cycles returned.",
+                        },
+                    },
+                    "required": ["repo"],
                 },
             },
         ]

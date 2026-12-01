@@ -24,6 +24,7 @@ from graphify_mesh.sync.config import (
     CLASSIFICATION_VERSION,
     CURRENT_CLASSIFICATION,
     LEGACY_CLASSIFICATION_V2,
+    LEGACY_CLASSIFICATION_V3,
 )
 from graphify_mesh.sync.pipeline import run
 from graphify_mesh.sync.state import (
@@ -135,9 +136,8 @@ def _decide(prior: dict, root: Path, **kwargs) -> str:
 
 class TestTable:
     def test_v3_keeps_v2_categories_and_adds_the_rules(self):
-        assert CLASSIFICATION_VERSION == 3
-        assert CLASSIFICATION_TABLES[3] is CURRENT_CLASSIFICATION
-        assert CURRENT_CLASSIFICATION.honours_ignore_rules
+        assert CLASSIFICATION_TABLES[3] is LEGACY_CLASSIFICATION_V3
+        assert LEGACY_CLASSIFICATION_V3.honours_ignore_rules
         assert not LEGACY_CLASSIFICATION_V2.honours_ignore_rules
         for name in (
             "code_extensions",
@@ -147,7 +147,25 @@ class TestTable:
             "pruned_dir_names",
             "pruned_dir_suffixes",
         ):
-            assert getattr(CURRENT_CLASSIFICATION, name) == getattr(LEGACY_CLASSIFICATION_V2, name)
+            assert getattr(LEGACY_CLASSIFICATION_V3, name) == getattr(
+                LEGACY_CLASSIFICATION_V2, name
+            )
+
+    def test_v4_is_v3_plus_the_graphify_0_9_123_code_suffixes(self):
+        assert CLASSIFICATION_VERSION == 4
+        assert CLASSIFICATION_TABLES[4] is CURRENT_CLASSIFICATION
+        v3, v4 = LEGACY_CLASSIFICATION_V3, CURRENT_CLASSIFICATION
+        assert v4.code_extensions == v3.code_extensions | {".css", ".liquid"}
+        for name in (
+            "semantic_extensions",
+            "code_filenames",
+            "ignored_filenames",
+            "pruned_dir_names",
+            "pruned_dir_suffixes",
+            "honours_ignore_rules",
+            "drops_sensitive_paths",
+        ):
+            assert getattr(v4, name) == getattr(v3, name)
 
     def test_v3_counts_only_what_graphify_reads(self, repo):
         v3 = compute_source_manifest(repo, ignore_rules=RULES)

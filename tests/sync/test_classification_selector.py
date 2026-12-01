@@ -62,8 +62,8 @@ class TestSetting:
     def test_default_is_the_current_version(self, tmp_path, monkeypatch):
         monkeypatch.delenv(ENV_VAR, raising=False)
         settings = _settings(tmp_path)
-        assert settings.classification_version == CLASSIFICATION_VERSION == 3
-        assert settings.classification_table is CLASSIFICATION_TABLES[3]
+        assert settings.classification_version == CLASSIFICATION_VERSION == 4
+        assert settings.classification_table is CLASSIFICATION_TABLES[4]
 
     @pytest.mark.parametrize("version", sorted(CLASSIFICATION_TABLES))
     def test_every_known_table_is_selectable(self, tmp_path, monkeypatch, version):
@@ -72,7 +72,7 @@ class TestSetting:
         assert settings.classification_version == version
         assert settings.classification_table is CLASSIFICATION_TABLES[version]
 
-    @pytest.mark.parametrize("raw", ["0", "4", "-1", "two", "1.5", ""])
+    @pytest.mark.parametrize("raw", ["0", "5", "-1", "two", "1.5", ""])
     def test_unknown_version_fails_at_startup(self, tmp_path, monkeypatch, raw):
         monkeypatch.setenv(ENV_VAR, raw)
         with pytest.raises(ValueError, match=ENV_VAR):
@@ -86,6 +86,16 @@ class TestSetting:
     def test_config_hash_follows_the_selected_version(self):
         assert pipeline.config_hash() == pipeline.config_hash(CLASSIFICATION_VERSION)
         assert pipeline.config_hash(1) != pipeline.config_hash(3)
+
+    def test_config_hash_reads_the_selected_tables_code_side(self, monkeypatch):
+        """v3 and v4 differ only in code_extensions; the hash sees that table's set."""
+        v4 = pipeline.config_hash(4)
+        monkeypatch.setitem(CLASSIFICATION_TABLES, 3, CLASSIFICATION_TABLES[4])
+        # With v3's table swapped for v4's, only the version number differs.
+        same_tables = pipeline.config_hash(3)
+        monkeypatch.undo()
+        assert pipeline.config_hash(3) != same_tables
+        assert pipeline.config_hash(4) == v4
 
 
 def _repo(env, monkeypatch) -> Path:
@@ -123,7 +133,7 @@ class TestPipeline:
     def test_rollback_to_v1_and_back_never_extracts(self, env, monkeypatch):
         _repo(env, monkeypatch)
         run(env.settings(shrink_policy="count"))
-        assert _stored(env)[CLASSIFICATION_VERSION_KEY] == 3
+        assert _stored(env)[CLASSIFICATION_VERSION_KEY] == 4
         calls = len(env.read_argv_log())
 
         rolled_back = run(env.settings(shrink_policy="count", classification_version=1))
@@ -143,8 +153,8 @@ class TestPipeline:
 
         assert _row(restored)["action"] == ACTION_UPDATE, "one-walk migration, not extract"
         stored = _stored(env)
-        assert stored[CLASSIFICATION_VERSION_KEY] == 3
-        assert stored[DIGEST_RECIPE_KEY] == f"v3+graphify-ignore-{GRAPHIFY_VERSION}"
+        assert stored[CLASSIFICATION_VERSION_KEY] == 4
+        assert stored[DIGEST_RECIPE_KEY] == f"v4+graphify-ignore-{GRAPHIFY_VERSION}"
         assert all(a["cmd"] != "extract" for a in env.read_argv_log()[calls:])
         assert _row(run(env.settings(shrink_policy="count")))["action"] == ACTION_SKIP
 
@@ -165,7 +175,7 @@ class TestPipeline:
 
         run(env.settings(shrink_policy="count", classification_version=1, dry_run=True))
 
-        assert calls == [(LEGACY_CLASSIFICATION_V1, CLASSIFICATION_TABLES[3])]
+        assert calls == [(LEGACY_CLASSIFICATION_V1, CLASSIFICATION_TABLES[4])]
 
     def test_rollback_with_unknown_graphify_version_never_extracts(self, env, monkeypatch):
         """No recipe without a graphify version, so only the migration keeps it an update."""
@@ -184,7 +194,7 @@ class TestPipeline:
         restored = run(env.settings(shrink_policy="count"))
 
         assert _row(restored)["action"] == ACTION_UPDATE
-        assert _stored(env)[CLASSIFICATION_VERSION_KEY] == 3
+        assert _stored(env)[CLASSIFICATION_VERSION_KEY] == 4
         assert all(a["cmd"] != "extract" for a in env.read_argv_log()[calls:])
 
 
@@ -220,7 +230,7 @@ class TestSwitchDecision:
         assert not needs_classification_migration(v3_state, 3)
         assert not needs_classification_migration(_state(V1, 1), 1)
         assert digest_recipe("0.9.89", 1) == "v1+graphify-ignore-0.9.89"
-        assert digest_recipe("0.9.89") == "v3+graphify-ignore-0.9.89"
+        assert digest_recipe("0.9.89") == "v4+graphify-ignore-0.9.89"
         recorded = {**_state(V1, 1), DIGEST_RECIPE_KEY: digest_recipe("0.9.89", 1)}
         assert not digest_recipe_changed(recorded, digest_recipe("0.9.89", 1), 1)
         assert not digest_recipe_changed(recorded, digest_recipe("0.9.89"), 3), (

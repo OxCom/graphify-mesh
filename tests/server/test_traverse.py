@@ -505,3 +505,100 @@ def test_min_confidence_score_in_schema(server):
     prop = schema["inputSchema"]["properties"]["min_confidence_score"]
     assert prop["type"] == ["number", "null"]
     assert (prop["minimum"], prop["maximum"]) == (0, 1)
+
+
+def _located(src, dst, source_file, location, also_seen=None):
+    link = make_link(src, dst, relation="inherits")
+    link["source_file"] = source_file
+    link["source_location"] = location
+    if also_seen is not None:
+        link["also_seen"] = also_seen
+    return link
+
+
+def test_via_lines_take_own_file_also_seen_and_skip_other_files(tmp_path):
+    link = _located(
+        "mid",
+        "base",
+        "src/mid.py",
+        "L12",
+        also_seen=[
+            {"source_file": "src/mid.py", "source_location": "L30"},
+            # No file: counts as the edge's own file.
+            {"source_location": "L7"},
+            # Another file's line is not a line of this edge's file.
+            {"source_file": "src/other.py", "source_location": "L99"},
+        ],
+    )
+    server = _server(
+        tmp_path,
+        build_generation([BASE, MID, LEAF1], [link, _scored("leaf1", "base", "EXTRACTED", 1.0)]),
+    )
+    payload = _call(server, node="Base", repo=REPO, relation="inherits", direction="in")
+    by_label = {n["label"]: n for n in payload["nodes"]}
+    assert by_label["Mid"]["via"][0]["lines"] == [7, 12, 30]
+    assert by_label["Mid"]["via"][0]["lines_file"] == "src/mid.py"
+    assert by_label["Mid"]["via"][0]["also_seen"] == 3
+    # An edge with no located evidence carries no `lines` key.
+    assert "lines" not in by_label["Leaf1"]["via"][0]
+
+
+def test_via_lines_are_the_union_over_parallel_links(tmp_path):
+    first = _located("mid", "base", "src/mid.py", "L12", also_seen=[{"source_location": "L40"}])
+    second = _located("mid", "base", "src/mid.py", "L5")
+    payloads = []
+    for links in ([first, second], [second, first]):
+        server = _server(tmp_path, build_generation([BASE, MID], links))
+        payloads.append(_call(server, node="Base", repo=REPO, relation="inherits", direction="in"))
+    assert payloads[0]["nodes"] == payloads[1]["nodes"]
+    via = payloads[0]["nodes"][0]["via"]
+    assert len(via) == 1
+    assert via[0]["lines"] == [5, 12, 40]
+    assert via[0]["lines_file"] == "src/mid.py"
+
+
+def test_via_lines_file_names_the_edge_file_for_direction_out(tmp_path):
+    link = _located("mid", "base", "src/mid.py", "L12")
+    server = _server(tmp_path, build_generation([BASE, MID], [link]))
+    payload = _call(server, node="Mid", repo=REPO, relation="inherits", direction="out")
+    via = payload["nodes"][0]["via"][0]
+    assert via["from"] == key_for(REPO, MID)
+    assert (via["lines"], via["lines_file"]) == ([12], "src/mid.py")
+
+
+def test_via_lines_left_out_when_reciprocal_links_sit_in_two_files(tmp_path):
+    """direction=both folds mid->base and base->mid into one via key; their
+    lines belong to two files, so neither `lines` nor `lines_file` is shown."""
+    links = [
+        _located("mid", "base", "src/mid.py", "L12"),
+        _located("base", "mid", "src/base.py", "L3"),
+    ]
+    server = _server(tmp_path, build_generation([BASE, MID], links))
+    payload = _call(server, node="Base", repo=REPO, relation="inherits", direction="both")
+    via = payload["nodes"][0]["via"]
+    assert len(via) == 1
+    assert "lines" not in via[0]
+    assert "lines_file" not in via[0]
+
+
+def test_via_same_file_merge_keeps_lines_and_file(tmp_path):
+    links = [
+        _located("mid", "base", "src/mid.py", "L12"),
+        _located("mid", "base", "src/mid.py", "L20"),
+    ]
+    server = _server(tmp_path, build_generation([BASE, MID], links))
+    via = _call(server, node="Base", repo=REPO, relation="inherits", direction="in")["nodes"][0][
+        "via"
+    ][0]
+    assert (via["lines"], via["lines_file"]) == ([12, 20], "src/mid.py")
+
+
+def test_via_lines_drop_line_zero_and_unlocated_files(tmp_path):
+    zero = _located("mid", "base", "src/mid.py", "L0")
+    no_file = make_link("leaf1", "base", relation="inherits")
+    no_file["source_location"] = "L4"
+    server = _server(tmp_path, build_generation([BASE, MID, LEAF1], [zero, no_file]))
+    payload = _call(server, node="Base", repo=REPO, relation="inherits", direction="in")
+    for node in payload["nodes"]:
+        assert "lines" not in node["via"][0]
+        assert "lines_file" not in node["via"][0]

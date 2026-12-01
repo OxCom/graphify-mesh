@@ -5,8 +5,9 @@ at runtime (decision 2026-11-06, yaml-json-classification). This lane is what
 notices an upstream change. A failure prints the differing suffixes; the fix is
 a table edit plus a CLASSIFICATION_VERSION bump, never a test edit alone.
 
-Sets are identical in graphify 0.9.95 (the declared floor) and 0.9.103, so no
-per-version allowlist is needed. Add one here when they diverge.
+The mesh tables follow the pinned graphify (pyproject.toml). Graphify 0.9.123
+added .css and .liquid to CODE_EXTENSIONS (mesh table v4), so this lane fails
+on an older graphify; there is no per-version allowlist.
 """
 
 from __future__ import annotations
@@ -133,6 +134,8 @@ PARITY_NAMES = [
     "b.ts",
     "d.js",
     "x.mjs",
+    "style.css",
+    "theme.liquid",
     "run.sh",
     "schema.sql",
     "main.tf",

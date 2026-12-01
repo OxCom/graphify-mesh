@@ -539,9 +539,11 @@ def _approved_roots_from_env(scan_roots: Sequence[Path]) -> list[Path]:
 # graphify at runtime, so the per-repo digest recipe records its version.
 # v3 also drops files graphify skips as likely secrets (is_sensitive_path, a
 # hand copy of detect._is_sensitive checked by tests/compat).
+# Table v4 is v3 plus the code suffixes graphify 0.9.123 added (.css, .liquid).
 # Bump CLASSIFICATION_VERSION on any change; decide_action migrates per repo.
-CLASSIFICATION_VERSION = 3
-CODE_EXTENSIONS = frozenset(
+CLASSIFICATION_VERSION = 4
+# Code side of tables v2 and v3 (upstream as of graphify 0.9.103). Never edit it.
+CODE_EXTENSIONS_V3 = frozenset(
     {
         ".asd",
         ".astro",
@@ -654,6 +656,7 @@ CODE_EXTENSIONS = frozenset(
         ".zig",
     }
 )
+CODE_EXTENSIONS = CODE_EXTENSIONS_V3 | {".css", ".liquid"}
 SEMANTIC_EXTENSIONS = frozenset(
     {
         ".md",
@@ -848,10 +851,22 @@ CURRENT_CLASSIFICATION = ClassificationTable(
     honours_ignore_rules=True,
     drops_sensitive_paths=True,
 )
+# Frozen v3 table: v4 without the code suffixes graphify 0.9.123 added. Never edit it.
+LEGACY_CLASSIFICATION_V3 = ClassificationTable(
+    version=3,
+    code_extensions=CODE_EXTENSIONS_V3,
+    semantic_extensions=SEMANTIC_EXTENSIONS,
+    code_filenames=CODE_FILENAMES,
+    ignored_filenames=IGNORED_FILENAMES,
+    pruned_dir_names=IGNORED_DIR_NAMES | UPSTREAM_SKIP_DIR_NAMES,
+    pruned_dir_suffixes=UPSTREAM_SKIP_DIR_SUFFIXES,
+    honours_ignore_rules=True,
+    drops_sensitive_paths=True,
+)
 # Frozen v2 table: the v3 categories without graphify's ignore rules. Never edit it.
 LEGACY_CLASSIFICATION_V2 = ClassificationTable(
     version=2,
-    code_extensions=CODE_EXTENSIONS,
+    code_extensions=CODE_EXTENSIONS_V3,
     semantic_extensions=SEMANTIC_EXTENSIONS,
     code_filenames=CODE_FILENAMES,
     ignored_filenames=IGNORED_FILENAMES,
@@ -908,7 +923,8 @@ LEGACY_CLASSIFICATION_V1 = ClassificationTable(
 CLASSIFICATION_TABLES: dict[int, ClassificationTable] = {
     1: LEGACY_CLASSIFICATION_V1,
     2: LEGACY_CLASSIFICATION_V2,
-    3: CURRENT_CLASSIFICATION,
+    3: LEGACY_CLASSIFICATION_V3,
+    4: CURRENT_CLASSIFICATION,
 }
 
 

@@ -64,7 +64,6 @@ from graphify_mesh.sync.backend import assert_pinned_backend
 from graphify_mesh.sync.config import (
     CLASSIFICATION_TABLES,
     CLASSIFICATION_VERSION,
-    CODE_EXTENSIONS,
     CODE_FILENAMES,
     CURRENT_CLASSIFICATION,
     FORBIDDEN_OVERLAY_RELATION_TYPES,
@@ -821,7 +820,8 @@ def _sweep_stale_staging(
 def config_hash(classification_version: int = CLASSIFICATION_VERSION) -> str:
     payload = {
         "forbidden_relations": sorted(FORBIDDEN_OVERLAY_RELATION_TYPES),
-        "code_extensions": sorted(CODE_EXTENSIONS),
+        # The selected table's code side: v3 and v4 differ only there.
+        "code_extensions": sorted(CLASSIFICATION_TABLES[classification_version].code_extensions),
         "semantic_extensions": sorted(SEMANTIC_EXTENSIONS),
         "code_filenames": sorted(CODE_FILENAMES),
         "ignored_filenames": sorted(IGNORED_FILENAMES),
