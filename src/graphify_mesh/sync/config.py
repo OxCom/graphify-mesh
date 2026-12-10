@@ -1150,6 +1150,8 @@ class Settings:
         default_factory=lambda: os.environ.get("GRAPHIFY_MESH_AST_ONLY", "0") == "1"
     )
     allow_shrink: bool = False
+    # CLI --lock-wait: seconds to wait for a held transaction lock; 0 fails at once.
+    lock_wait_s: float = 0.0
     # Env GRAPHIFY_MESH_SHRINK_POLICY or CLI --shrink-policy (explicit flag wins).
     shrink_policy: str = field(default_factory=lambda: _read_shrink_policy())
     shrink_check_bin: str = field(

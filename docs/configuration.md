@@ -188,7 +188,8 @@ file means no extra excludes and `.gitignore` honoured, as upstream reads it.
 | `--allow-shrink` | Authorize publishing a smaller graph than the previous generation; also authorizes per-repo (per-project) shrink acceptance for **every** repo in the run — a shrunken per-repo graph is accepted and state advances instead of being refused. To approve one repo's shrink only, use `repos[].allow_shrink_once` in the registry instead. |
 | `--shrink-policy {attributed,connected,count}` | Override `GRAPHIFY_MESH_SHRINK_POLICY` for this run. Only an explicit flag overrides; without it the env value stays in charge. |
 | `--extract-concurrency N` | Override `GRAPHIFY_MESH_EXTRACT_CONCURRENCY` (default 2, floor 1). |
-| `--repo ID` | Sync only this registered repo id; repeat the flag for several repos. Default: all repos. Every other repo with a change keeps its last `graph.json` and state entry, appears with status `deferred`, and is listed in `pending_repos`. An unselected repo whose accepted `graph.json` was rewritten or deleted shows `graph_drift_held` or `graph_missing_held` instead, is not in `pending_repos`, and the run does not publish. The stale ratio and `--allow-shrink` do not change that; a full sync does. Merge, naming, embedding, overlay, validate and publish still run over all repos. An unknown or disabled id, or an unreadable or malformed registry, exits `2` before the lock is taken. If no selected id is active when the run takes the lock, the run does not publish. A run that finds the lock held exits `3` without waiting. |
+| `--repo ID` | Sync only this registered repo id; repeat the flag for several repos. Default: all repos. Every other repo with a change keeps its last `graph.json` and state entry, appears with status `deferred`, and is listed in `pending_repos`. An unselected repo whose accepted `graph.json` was rewritten or deleted shows `graph_drift_held` or `graph_missing_held` instead, is not in `pending_repos`, and the run does not publish. The stale ratio and `--allow-shrink` do not change that; a full sync does. Merge, naming, embedding, overlay, validate and publish still run over all repos. An unknown or disabled id, or an unreadable or malformed registry, exits `2` before the lock is taken. If no selected id is active when the run takes the lock, the run does not publish. A run that finds the lock held exits `3` at once unless `--lock-wait` is given. |
+| `--lock-wait SECONDS` | Wait up to `SECONDS` for another run's transaction lock instead of exiting `3` at once, so a scheduled full sync queues behind a per-repo run instead of failing. The run polls the lock every 2 seconds against a monotonic deadline and never blocks without a timeout. Still held after the wait: exit `3`. Negative, `nan` and `inf` are rejected at parse time. Default `0`: exit `3` at once. |
 | `-v`, `--verbose` | Debug logging. |
 
 ## CLI flags (`graphify-mesh-server`)
@@ -258,6 +259,8 @@ pipeline run. Notable fields and derived paths:
   constructed directly instead of through the environment parser.
 - `graphify_bin`, `stale_threshold`, `dry_run`, `skip_labeling`,
   `skip_embedding`, `allow_shrink` — run behavior.
+- `lock_wait_s: float` — CLI `--lock-wait`; seconds to wait for a held transaction
+  lock. `0`, the default, exits `3` at once.
 - `only_repos: frozenset[str]` — CLI `--repo`; the repo ids this run rebuilds.
   Empty, the default, means every repo. See the `--repo` row in the CLI table.
 - `shrink_policy`, `shrink_check_bin`, `php_build_bin` — env

@@ -252,7 +252,8 @@ different: it shows `graph_drift_held` or `graph_missing_held`, is not in
 `pending_repos`, and the run does not publish. Run a full sync to fix it.
 An unknown or disabled id, or an unreadable or malformed registry, exits `2`
 before the lock is taken. If the timer run
-holds the lock, the command exits `3` at once; retry it later.
+holds the lock, the command exits `3` at once; retry it later, or pass
+`--lock-wait SECONDS` to wait for the lock instead.
 
 ## Adding or removing repos later
 
@@ -533,7 +534,11 @@ that reads its env file again.
   blocks all writes outside the listed paths.
 
 - **Two runs at once?** Safe. The whole-transaction lock makes the second run
-  exit without touching anything.
+  exit `3` without touching anything. A unit or hook that triggers per-repo runs
+  (`--repo <id>`) can collide with the timer, and the timer run then fails. Add
+  `--lock-wait 1800` to the timer's `ExecStart` so that run waits up to 30
+  minutes for the lock and exits `3` only if it is still held. Keep the wait
+  plus a normal run under the unit's `TimeoutStartSec`.
 
 - **Want to see what a run would do without publishing?** Dry run writes
   nothing outside a private staging dir:

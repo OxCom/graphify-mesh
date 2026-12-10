@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import sys
 from pathlib import Path
 
@@ -30,6 +31,17 @@ from graphify_mesh.sync.locking import LockHeldError
 from graphify_mesh.sync.perms import audit_config_permissions
 from graphify_mesh.sync.pipeline import run
 from graphify_mesh.sync.registry import load_registry
+
+
+def _lock_wait_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a number: {value!r}") from exc
+    # float() accepts "nan" and "inf"; neither gives a usable deadline.
+    if not math.isfinite(seconds) or seconds < 0:
+        raise argparse.ArgumentTypeError(f"must be a finite number >= 0, got {value!r}")
+    return seconds
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
@@ -169,6 +181,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         metavar="ID",
         help="Sync only this registered repo id; repeatable. Default: all repos.",
     )
+    parser.add_argument(
+        "--lock-wait",
+        type=_lock_wait_seconds,
+        default=0.0,
+        metavar="SECONDS",
+        help=(
+            "Wait up to SECONDS for another run's transaction lock instead of exiting 3 "
+            "at once, so a scheduled run queues behind a per-repo run instead of "
+            "failing. Still held after the wait: exit 3. Default 0."
+        ),
+    )
     parser.add_argument("-v", "--verbose", action="store_true")
     return parser.parse_args(argv)
 
@@ -180,6 +203,7 @@ def build_overrides(args: argparse.Namespace) -> dict:
         "dry_run": args.dry_run,
         "skip_embedding": args.skip_embedding,
         "allow_shrink": args.allow_shrink,
+        "lock_wait_s": args.lock_wait,
         "only_repos": frozenset(args.repos or ()),
     }
     # Only an explicit flag overrides, either way: the absent case must not mask

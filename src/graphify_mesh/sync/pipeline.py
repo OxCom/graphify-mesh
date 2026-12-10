@@ -1004,7 +1004,7 @@ def run(settings: Settings) -> RunReport:
         settings.cache_dir if settings.stage_cache and not settings.dry_run else None
     )
     try:
-        with transaction_lock(lock_path):
+        with transaction_lock(lock_path, settings.lock_wait_s):
             if not settings.dry_run:
                 swept = _sweep_stale_staging(staging_root)
                 if swept:

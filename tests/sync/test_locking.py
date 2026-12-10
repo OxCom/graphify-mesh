@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
-from graphify_mesh.sync import cli
+from graphify_mesh.sync import cli, pipeline
+from graphify_mesh.sync.config import Settings
 from graphify_mesh.sync.locking import LockHeldError, transaction_lock
 
 SRC_DIR = Path(__file__).resolve().parents[2] / "src"
@@ -109,3 +111,110 @@ def test_cli_exits_3_when_lock_is_held(tmp_path, monkeypatch, capsys):
     assert exit_code == 3
     captured = capsys.readouterr()
     assert "another graphify-mesh-sync run holds the lock" in captured.err
+
+
+def test_lock_wait_acquires_when_holder_releases_within_wait(tmp_path):
+    lock_path = tmp_path / "sync.lock"
+    ready_path = tmp_path / "ready"
+    holder = _spawn_lock_holder(lock_path, ready_path)
+    try:
+        _wait_for_file(ready_path)
+        # Killing the holder closes its descriptor, which releases the flock.
+        releaser = threading.Timer(1.0, holder.kill)
+        releaser.start()
+        started = time.monotonic()
+        with transaction_lock(lock_path, wait_s=30):
+            elapsed = time.monotonic() - started
+        releaser.join()
+    finally:
+        holder.kill()
+        holder.wait(timeout=10)
+    assert 0.5 < elapsed < 30
+
+
+def test_lock_wait_times_out_with_lock_held_error(tmp_path):
+    lock_path = tmp_path / "sync.lock"
+    ready_path = tmp_path / "ready"
+    holder = _spawn_lock_holder(lock_path, ready_path)
+    try:
+        _wait_for_file(ready_path)
+        started = time.monotonic()
+        with pytest.raises(LockHeldError, match="still holds .* after waiting 1s"):
+            with transaction_lock(lock_path, wait_s=1.0):
+                pass
+        elapsed = time.monotonic() - started
+    finally:
+        holder.kill()
+        holder.wait(timeout=10)
+    assert 0.9 < elapsed < 5
+
+
+def test_lock_wait_zero_fails_fast(tmp_path):
+    lock_path = tmp_path / "sync.lock"
+    ready_path = tmp_path / "ready"
+    holder = _spawn_lock_holder(lock_path, ready_path)
+    try:
+        _wait_for_file(ready_path)
+        started = time.monotonic()
+        with pytest.raises(LockHeldError) as excinfo:
+            with transaction_lock(lock_path, wait_s=0):
+                pass
+        elapsed = time.monotonic() - started
+    finally:
+        holder.kill()
+        holder.wait(timeout=10)
+    assert elapsed < 0.5
+    assert "after waiting" not in str(excinfo.value)
+
+
+def _cli_args(tmp_path: Path, *extra: str) -> list[str]:
+    return [
+        "--once",
+        "--mesh-root",
+        str(tmp_path / "mesh"),
+        "--scan-root",
+        str(tmp_path / "www"),
+        *extra,
+    ]
+
+
+@pytest.mark.parametrize(("extra", "expected"), [((), 0.0), (("--lock-wait", "30"), 30.0)])
+def test_cli_lock_wait_reaches_settings(tmp_path, monkeypatch, extra, expected):
+    seen: dict = {}
+
+    def _capture(settings):
+        seen["lock_wait_s"] = settings.lock_wait_s
+        raise LockHeldError("held")
+
+    monkeypatch.setattr(cli, "run", _capture)
+
+    assert cli.main(_cli_args(tmp_path, *extra)) == 3
+    assert seen == {"lock_wait_s": expected}
+
+
+@pytest.mark.parametrize("value", ["-5", "nan", "inf", "abc"])
+def test_cli_lock_wait_rejects_bad_values(tmp_path, value):
+    with pytest.raises(SystemExit):
+        cli.parse_args(_cli_args(tmp_path, "--lock-wait", value))
+
+
+def test_run_passes_lock_wait_to_transaction_lock(tmp_path, monkeypatch):
+    seen: dict = {}
+
+    def _fake_lock(lock_path, wait_s=0.0):
+        seen["wait_s"] = wait_s
+        raise LockHeldError("held")
+
+    monkeypatch.setattr(pipeline, "transaction_lock", _fake_lock)
+    mesh_root = tmp_path / "mesh"
+    settings = Settings.from_env(
+        mesh_root=mesh_root,
+        scan_roots=[tmp_path / "www"],
+        registry_path=mesh_root / "bin" / "registry.json",
+        dry_run=True,
+        lock_wait_s=12.5,
+    )
+
+    with pytest.raises(LockHeldError):
+        pipeline.run(settings)
+    assert seen == {"wait_s": 12.5}
