@@ -9,7 +9,7 @@
   full sync can queue behind a Stop-hook per-repo run. It polls every 2 seconds
   against a monotonic deadline; still held after the wait exits 3. Default 0
   keeps the old fail-fast behavior.
-- Changed: the graphifyy pin moves from 0.9.112 to 0.9.124. The sync records
+- Changed: the graphifyy pin moves from 0.9.112 to 0.9.129. The sync records
   the graphify version per repo, so the next sync force-rebuilds every repo
   with `--producer-changed`. graphify 0.9.124 adds `.tpl` to its document
   suffixes; the mesh lists it in `DELIBERATELY_EXCLUDED_DOC` like `.j2`, so

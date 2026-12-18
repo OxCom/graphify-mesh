@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from typing import Any
 
 import networkx as nx
 from networkx.readwrite import json_graph
@@ -31,7 +32,7 @@ def graph_from_node_link(graph_data: dict) -> nx.Graph:
     # `G.graph` (hyperedges, for instance) would land in the mesh's own merged
     # dict, past the naming stage's integrity guard, which covers nodes and
     # links. Clustering and labeling never read graph-level metadata.
-    data = dict(graph_data, graph={})
+    data: dict[str, Any] = dict(graph_data, graph={})
     if "links" not in data and "edges" in data:
         data["links"] = data["edges"]
     try:

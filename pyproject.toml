@@ -64,7 +64,7 @@ dependencies = [
     #   0.9.123 is the floor for the server: neighbors reads graphify.build.edge_lines
     #   and import_cycles calls graphify.analyze.find_import_cycles. 0.9.124 adds
     #   .tpl to the document suffixes; the mesh lists it in DELIBERATELY_EXCLUDED_DOC.
-    "graphifyy[ollama,sql]==0.9.124",
+    "graphifyy[ollama,sql]==0.9.129",
     # openai floor is 1.55.3: httpx 0.28 removed `proxies=`, which openai
     #   passed until that release, so an older client raises TypeError when the
     #   client is CONSTRUCTED — swallowed by generate_community_labels into
